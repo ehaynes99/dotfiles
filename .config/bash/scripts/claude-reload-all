@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 
-# Sends /reload-plugins and /reload-skills to every idle Claude session in herdr.
+# Sends /reload-plugins and /reload-skills to every idle Claude session in herdr
+# and in claudecode.nvim terminals.
 # Working/blocked sessions are skipped: input would queue or answer a permission prompt.
 
 set -euo pipefail
 
-agents=$(herdr agent list | jq -r '.result.agents[] | select(.agent == "claude") | [.pane_id, .agent_status, .terminal_title_stripped] | @tsv')
+agents=$(herdr agent list | jq -r '.result.agents[] | select(.agent == "claude") | [.pane_id, .agent_status, .terminal_title_stripped] | @tsv') || agents=
 
 while IFS=$'\t' read -r pane status title; do
   [[ -z $pane || $pane == "${HERDR_PANE_ID:-}" ]] && continue
@@ -19,3 +20,52 @@ while IFS=$'\t' read -r pane status title; do
   done
   echo "ok    $pane $title"
 done <<<"$agents"
+
+# claudecode.nvim terminals: nvim has no agent status, so infer it from the screen.
+# shortcut: screen-scraped status breaks if Claude's TUI wording changes; switch to a status hook then.
+read -r -d '' list_lua <<'EOF' || true
+(function()
+local out = {}
+for _, b in ipairs(vim.api.nvim_list_bufs()) do
+  local job = vim.b[b].terminal_job_id
+  local alive, pid = pcall(vim.fn.jobpid, job or -1)
+  if alive and vim.bo[b].filetype == "claudecode" then
+    local tail = ("\n" .. table.concat(vim.api.nvim_buf_get_lines(b, -25, -1, false), "\n")):gsub("\194\160", " ")
+    local status = tail:find("esc to interrupt", 1, true) and "working"
+      or tail:find("\n%s*❯ %d+%.") and "blocked"
+      or tail:find("\n❯ ") and "idle"
+      or "unknown"
+    out[#out + 1] = table.concat({ job, pid, status, vim.fn.bufname(b) }, "\t")
+  end
+end
+return table.concat(out, "\n")
+end)()
+EOF
+list_expr="luaeval('$(tr '\n' ' ' <<<"${list_lua//\'/\'\'}")')"
+
+ancestors=" "
+p=$$
+while ((p > 1)); do
+  ancestors+="$p "
+  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+
+for sock in "${XDG_RUNTIME_DIR:-/run/user/$UID}"/nvim.*; do
+  [[ -S $sock ]] || continue
+  terms=$(nvim --server "$sock" --remote-expr "$list_expr" 2>/dev/null) || continue
+  while IFS=$'\t' read -r job pid status name; do
+    [[ -z $job || $ancestors == *" $pid "* ]] && continue
+    if [[ $status != idle ]]; then
+      echo "skip  nvim:$pid ($status) $name"
+      continue
+    fi
+    for cmd in /reload-plugins /reload-skills; do
+      nvim --server "$sock" --remote-expr "chansend($job, '$cmd')" >/dev/null &&
+        sleep 0.2 &&
+        nvim --server "$sock" --remote-expr "chansend($job, \"\\r\")" >/dev/null ||
+        echo "fail  nvim:$pid $cmd"
+      sleep 0.5
+    done
+    echo "ok    nvim:$pid $name"
+  done <<<"$terms"
+done
