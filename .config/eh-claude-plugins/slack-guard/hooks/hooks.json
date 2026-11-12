@@ -1,0 +1,13 @@
+{
+  "description": "Denies every Slack MCP call except sending a message to #baker-pr.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.*[Ss]lack.*",
+        "hooks": [
+          { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/slack-guard.sh"] }
+        ]
+      }
+    ]
+  }
+}

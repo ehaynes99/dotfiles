@@ -1,0 +1,5 @@
+{
+  "name": "slack-guard",
+  "version": "0.1.0",
+  "description": "Restricts Slack MCP tools to sending a message in #baker-pr (C0B8AU2G961); every other Slack tool call is denied, since the connector acts as the user with their full Slack access."
+}
