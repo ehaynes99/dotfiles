@@ -3,7 +3,8 @@
 # Bound to ctrl+n in config.toml.
 #
 # layout.apply rebuilds the tab from scratch, killing the processes in any
-# existing panes, so this refuses unless the target tab is a single idle shell.
+# existing panes, so this refuses unless the target tab is a single idle shell
+# or a single Claude pane (which gets nvim added beside it instead).
 
 set -euo pipefail
 
@@ -44,6 +45,23 @@ pane=$("$herdr" pane list --workspace "$ws" |
   jq -r --arg t "$tab" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
 [ -n "$pane" ] || die "could not resolve the pane in $tab"
 
+cwd=$(jq -r '.worktree.checkout_path // empty' <<<"$workspace")
+[ -n "$cwd" ] || cwd=$("$herdr" pane get "$pane" | jq -r '.result.pane.cwd // .result.cwd')
+
+agent=$("$herdr" pane get "$pane" | jq -r '.result.pane.agent // empty')
+if [ "$agent" = "claude" ]; then
+  # pane split only goes right, so split then swap to put nvim on the left.
+  nvim_pane=$("$herdr" pane split "$pane" --direction right --ratio "$ratio" --cwd "$cwd" --focus |
+    jq -r '.result.pane.pane_id // empty')
+  [ -n "$nvim_pane" ] || die "split of $pane failed"
+  "$herdr" pane swap --source-pane "$pane" --target-pane "$nvim_pane" >/dev/null || die "swap failed"
+  "$herdr" pane rename "$nvim_pane" nvim >/dev/null || true
+  "$herdr" pane rename "$pane" claude >/dev/null || true
+  "$herdr" pane focus --pane "$pane" --direction left >/dev/null || true
+  "$herdr" pane run "$nvim_pane" nvim >/dev/null || die "could not start nvim in $nvim_pane"
+  exit 0
+fi
+
 # An idle shell is its own only foreground process. Anything else means
 # real work is running in there.
 "$herdr" pane process-info --pane "$pane" | jq -e '
@@ -51,9 +69,6 @@ pane=$("$herdr" pane list --workspace "$ws" |
   | (.foreground_processes | length) == 1
     and .foreground_processes[0].pid == .shell_pid' >/dev/null 2>&1 ||
   die "something is running in $pane; refusing to replace it."
-
-cwd=$(jq -r '.worktree.checkout_path // empty' <<<"$workspace")
-[ -n "$cwd" ] || cwd=$("$herdr" pane get "$pane" | jq -r '.result.pane.cwd // .result.cwd')
 
 TAB="$tab" CWD="$cwd" RATIO="$ratio" SOCKET="$socket" python3 -c '
 import json, os, socket, sys
