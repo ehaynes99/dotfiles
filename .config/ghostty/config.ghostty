@@ -8,3 +8,4 @@ window-padding-balance = true
 window-inherit-working-directory = false
 
 keybind = ctrl+shift+l=clear_screen
+keybind = ctrl+enter=unbind
