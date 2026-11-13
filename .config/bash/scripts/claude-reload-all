@@ -14,11 +14,13 @@ while IFS=$'\t' read -r pane status title; do
     echo "skip  $pane ($status) $title"
     continue
   fi
-  for cmd in /reload-plugins /reload-skills; do
-    herdr agent prompt "$pane" "$cmd" >/dev/null || echo "fail  $pane $cmd"
-    sleep 0.5
-  done
-  echo "ok    $pane $title"
+  {
+    for cmd in /reload-plugins /reload-skills; do
+      herdr agent prompt "$pane" "$cmd" >/dev/null || echo "fail  $pane $cmd"
+      sleep 0.5
+    done
+    echo "ok    $pane $title"
+  } &
 done <<<"$agents"
 
 # claudecode.nvim terminals: nvim has no agent status, so infer it from the screen.
@@ -59,13 +61,17 @@ for sock in "${XDG_RUNTIME_DIR:-/run/user/$UID}"/nvim.*; do
       echo "skip  nvim:$pid ($status) $name"
       continue
     fi
-    for cmd in /reload-plugins /reload-skills; do
-      nvim --server "$sock" --remote-expr "chansend($job, '$cmd')" >/dev/null &&
-        sleep 0.2 &&
-        nvim --server "$sock" --remote-expr "chansend($job, \"\\r\")" >/dev/null ||
-        echo "fail  nvim:$pid $cmd"
-      sleep 0.5
-    done
-    echo "ok    nvim:$pid $name"
+    {
+      for cmd in /reload-plugins /reload-skills; do
+        nvim --server "$sock" --remote-expr "chansend($job, '$cmd')" >/dev/null &&
+          sleep 0.2 &&
+          nvim --server "$sock" --remote-expr "chansend($job, \"\\r\")" >/dev/null ||
+          echo "fail  nvim:$pid $cmd"
+        sleep 0.5
+      done
+      echo "ok    nvim:$pid $name"
+    } &
   done <<<"$terms"
 done
+
+wait
