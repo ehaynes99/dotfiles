@@ -24,7 +24,6 @@
 !/.config/mise/
 !/.config/niri/
 !/.config/ripgrep/
-!/.config/solaar/
 !/.config/xdg-desktop-portal/
 
 # only this repo's dms-settings-merge hook, not the rest of ~/.config/systemd
